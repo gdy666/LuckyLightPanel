@@ -47,6 +47,7 @@ export const useNavStore = defineStore('nav', () => {
   const dockerData = ref<DockerData | null>(null)
   const dockerStats = ref<Map<string, DockerStat>>(new Map())
   const dockerStatsTimer = ref<ReturnType<typeof setInterval> | null>(null)
+  let dockerStatsRequest: AbortController | null = null
 
   // Lucky 服务数据
   const luckyServicesData = ref<LuckyServicesData | null>(null)
@@ -115,9 +116,9 @@ export const useNavStore = defineStore('nav', () => {
   const luckyServicesEnabled = computed(() => navConfig.value?.luckyServicesEnabled === true)
 
   // 异步加载 JSON
-  async function fetchJson<T>(url: string): Promise<T | null> {
+  async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T | null> {
     try {
-      const response = await fetch(url)
+      const response = await fetch(url, { signal })
       if (!response.ok) return null
       return await response.json()
     } catch {
@@ -244,13 +245,23 @@ export const useNavStore = defineStore('nav', () => {
 
   // 加载 Docker 统计
   async function loadDockerStats() {
-    const data = await fetchJson<DockerStatsResponse>(API.dockerStats)
-    if (data?.ret === 0 && data.stats) {
+    if (dockerStatsRequest) return
+    const controller = new AbortController()
+    dockerStatsRequest = controller
+    const timeout = setTimeout(() => controller.abort(), 8000)
+    try {
+      const data = await fetchJson<DockerStatsResponse>(API.dockerStats, controller.signal)
+      if (dockerStatsRequest !== controller) return
       const newStats = new Map<string, DockerStat>()
-      data.stats.forEach(stat => {
-        newStats.set(stat.containerName, stat)
-      })
+      if (!controller.signal.aborted && data?.ret === 0 && Array.isArray(data.stats)) {
+        data.stats.forEach(stat => {
+          if (stat && typeof stat.containerName === 'string') newStats.set(stat.containerName, stat)
+        })
+      }
       dockerStats.value = newStats
+    } finally {
+      clearTimeout(timeout)
+      if (dockerStatsRequest === controller) dockerStatsRequest = null
     }
   }
 
@@ -263,6 +274,9 @@ export const useNavStore = defineStore('nav', () => {
 
   // 停止 Docker 统计轮询
   function stopDockerStatsPolling() {
+    dockerStatsRequest?.abort()
+    dockerStatsRequest = null
+    dockerStats.value = new Map()
     if (dockerStatsTimer.value) {
       clearInterval(dockerStatsTimer.value)
       dockerStatsTimer.value = null

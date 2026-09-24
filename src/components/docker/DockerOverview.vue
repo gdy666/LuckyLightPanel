@@ -2,38 +2,12 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useNavStore } from '@/stores/nav'
 import type { DockerContainer } from '@/types'
+import { dockerMetric, formatDockerMemory } from '@/utils/dockerMetrics'
 
 const navStore = useNavStore()
 
 const isOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
-
-// 解析 CPU 百分比字符串为数字
-function parseCpuPercent(cpuStr: string): number {
-  if (!cpuStr) return 0
-  const match = cpuStr.match(/[\d.]+/)
-  return match ? parseFloat(match[0]) : 0
-}
-
-// 解析内存使用字符串为字节数（用于排序）
-function parseMemoryUsage(memStr: string): number {
-  if (!memStr) return 0
-  const match = memStr.match(/([\d.]+)\s*([KMGT]?B)?/i)
-  if (!match) return 0
-  
-  const value = parseFloat(match[1])
-  const unit = (match[2] || 'B').toUpperCase()
-  
-  const multipliers: Record<string, number> = {
-    'B': 1,
-    'KB': 1024,
-    'MB': 1024 * 1024,
-    'GB': 1024 * 1024 * 1024,
-    'TB': 1024 * 1024 * 1024 * 1024
-  }
-  
-  return value * (multipliers[unit] || 1)
-}
 
 // 格式化内存显示
 function formatMemory(memStr: string): string {
@@ -55,9 +29,10 @@ const topCpuContainers = computed(() => {
   return runningStats
     .map(stat => ({
       ...stat,
-      cpuValue: parseCpuPercent(stat.cpuPercent),
+      cpuValue: dockerMetric(stat, 'cpu_percent'),
       container: containers.find((c: DockerContainer) => c.containerName === stat.containerName)
     }))
+    .filter((item): item is typeof item & { cpuValue: number } => item.cpuValue !== null)
     .sort((a, b) => b.cpuValue - a.cpuValue)
     .slice(0, 5)
 })
@@ -76,9 +51,10 @@ const topMemoryContainers = computed(() => {
   return runningStats
     .map(stat => ({
       ...stat,
-      memoryValue: parseMemoryUsage(stat.memoryUsage),
+      memoryValue: dockerMetric(stat, 'memory_usage'),
       container: containers.find((c: DockerContainer) => c.containerName === stat.containerName)
     }))
+    .filter((item): item is typeof item & { memoryValue: number } => item.memoryValue !== null)
     .sort((a, b) => b.memoryValue - a.memoryValue)
     .slice(0, 5)
 })
@@ -197,7 +173,7 @@ function getMemoryBarWidth(value: number): string {
                   ></div>
                 </div>
               </div>
-              <div class="rank-value">{{ item.cpuPercent }}</div>
+              <div class="rank-value">{{ item.cpuValue.toFixed(1) }}%</div>
             </div>
             <div v-if="topCpuContainers.length === 0" class="no-data">
               <span>无数据</span>
@@ -238,7 +214,7 @@ function getMemoryBarWidth(value: number): string {
                   ></div>
                 </div>
               </div>
-              <div class="rank-value">{{ formatMemory(item.memoryUsage) }}</div>
+              <div class="rank-value">{{ formatMemory(formatDockerMemory(item.memoryValue)) }}</div>
             </div>
             <div v-if="topMemoryContainers.length === 0" class="no-data">
               <span>无数据</span>

@@ -4,6 +4,7 @@ import { useNavStore } from '@/stores/nav'
 import { useConfigStore } from '@/stores/config'
 import { Cpu, MemoryStick, ArrowDownToLine, ArrowUpFromLine, Activity, Box, Zap } from 'lucide-vue-next'
 import type { DockerContainer } from '@/types'
+import { dockerMetric, formatDockerMemory } from '@/utils/dockerMetrics'
 
 const props = defineProps<{
   container: DockerContainer
@@ -142,15 +143,17 @@ const stateConfig = computed(() => {
 })
 
 // 格式化网速
-function formatSpeed(bytesPerSec: number): string {
-  if (bytesPerSec < 1024) return `${bytesPerSec} B/s`
+function formatSpeed(bytesPerSec: number | null): string {
+  if (bytesPerSec === null) return 'N/A'
+  if (bytesPerSec < 1024) return `${Number(bytesPerSec.toFixed(1))} B/s`
   if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} K/s`
   return `${(bytesPerSec / 1024 / 1024).toFixed(1)} M/s`
 }
 
 // 格式化简短网速
-function formatSpeedShort(bytesPerSec: number): string {
-  if (bytesPerSec < 1024) return `${bytesPerSec}B`
+function formatSpeedShort(bytesPerSec: number | null): string {
+  if (bytesPerSec === null) return 'N/A'
+  if (bytesPerSec < 1024) return `${Number(bytesPerSec.toFixed(1))}B`
   if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(0)}K`
   return `${(bytesPerSec / 1024 / 1024).toFixed(1)}M`
 }
@@ -173,10 +176,10 @@ const iconUrl = computed(() => {
 })
 
 // CPU 百分比数值
-const cpuValue = computed(() => {
-  const cpu = stats.value?.cpuPercent || '0%'
-  return parseFloat(cpu.replace('%', '')) || 0
-})
+const cpuValue = computed(() => dockerMetric(stats.value, 'cpu_percent'))
+const memoryText = computed(() => formatDockerMemory(dockerMetric(stats.value, 'memory_usage')))
+const networkRx = computed(() => dockerMetric(stats.value, 'network_rx_speed'))
+const networkTx = computed(() => dockerMetric(stats.value, 'network_tx_speed'))
 
 // 卡片类名
 const cardClass = computed(() => {
@@ -356,11 +359,11 @@ const ariaLabel = computed(() => {
               </div>
               <div class="stat-value-row">
                 <span class="stat-value" :style="{ color: stateConfig.color }">
-                  {{ cpuValue.toFixed(1) }}
+                  {{ cpuValue === null ? 'N/A' : cpuValue.toFixed(1) }}
                 </span>
-                <span class="stat-unit">%</span>
+                <span v-if="cpuValue !== null" class="stat-unit">%</span>
               </div>
-              <div class="progress-bar">
+              <div class="progress-bar" v-if="cpuValue !== null">
                 <div 
                   class="progress-fill"
                   :style="{ 
@@ -378,7 +381,7 @@ const ariaLabel = computed(() => {
                 <span class="stat-label">MEM</span>
               </div>
               <div class="stat-value mem-value">
-                {{ stats.memoryUsage || '-' }}
+                {{ memoryText }}
               </div>
             </div>
           </div>
@@ -390,12 +393,12 @@ const ariaLabel = computed(() => {
                 <ArrowDownToLine class="network-icon" />
               </div>
               <span class="network-speed">
-                {{ formatSpeed(stats.networkRxSpeed || 0) }}
+                {{ formatSpeed(networkRx) }}
               </span>
             </div>
             <div class="network-item">
               <span class="network-speed">
-                {{ formatSpeed(stats.networkTxSpeed || 0) }}
+                {{ formatSpeed(networkTx) }}
               </span>
               <div class="network-icon-box upload">
                 <ArrowUpFromLine class="network-icon" />
@@ -461,11 +464,11 @@ const ariaLabel = computed(() => {
         <div v-if="stats && containerState === 'running'" class="compact-stats">
           <div class="compact-stat">
             <Cpu class="compact-stat-icon" :style="{ color: stateConfig.color }" />
-            <span class="compact-stat-value">{{ cpuValue.toFixed(0) }}%</span>
+            <span class="compact-stat-value">{{ cpuValue === null ? 'N/A' : cpuValue.toFixed(0) + '%' }}</span>
           </div>
           <div class="compact-stat">
             <MemoryStick class="compact-stat-icon mem" />
-            <span class="compact-stat-value">{{ stats.memoryUsage?.split('/')[0] || '-' }}</span>
+            <span class="compact-stat-value">{{ memoryText }}</span>
           </div>
         </div>
         <div v-else class="compact-offline">
@@ -526,7 +529,7 @@ const ariaLabel = computed(() => {
             :style="{ width: props.listMaxWidths?.cpu ? `${props.listMaxWidths.cpu}px` : 'auto' }"
           >
             <Cpu class="list-stat-icon" :style="{ color: stateConfig.color }" />
-            <span class="list-stat-value">{{ cpuValue.toFixed(0) }}%</span>
+            <span class="list-stat-value">{{ cpuValue === null ? 'N/A' : cpuValue.toFixed(0) + '%' }}</span>
           </div>
           <div 
             class="list-stat list-stat-memory" 
@@ -534,7 +537,7 @@ const ariaLabel = computed(() => {
             :style="{ width: props.listMaxWidths?.memory ? `${props.listMaxWidths.memory}px` : 'auto' }"
           >
             <MemoryStick class="list-stat-icon mem" />
-            <span class="list-stat-value">{{ stats.memoryUsage?.split('/')[0] || '-' }}</span>
+            <span class="list-stat-value">{{ memoryText }}</span>
           </div>
           <div 
             class="list-stat list-stat-rx network-down" 
@@ -542,7 +545,7 @@ const ariaLabel = computed(() => {
             :style="{ width: props.listMaxWidths?.networkRx ? `${props.listMaxWidths.networkRx}px` : 'auto' }"
           >
             <ArrowDownToLine class="list-stat-icon" />
-            <span class="list-stat-value">{{ formatSpeedShort(stats.networkRxSpeed || 0) }}</span>
+            <span class="list-stat-value">{{ formatSpeedShort(networkRx) }}</span>
           </div>
           <div 
             class="list-stat list-stat-tx network-up" 
@@ -550,7 +553,7 @@ const ariaLabel = computed(() => {
             :style="{ width: props.listMaxWidths?.networkTx ? `${props.listMaxWidths.networkTx}px` : 'auto' }"
           >
             <ArrowUpFromLine class="list-stat-icon" />
-            <span class="list-stat-value">{{ formatSpeedShort(stats.networkTxSpeed || 0) }}</span>
+            <span class="list-stat-value">{{ formatSpeedShort(networkTx) }}</span>
           </div>
         </div>
         <div v-else class="list-stats-placeholder">
@@ -586,7 +589,7 @@ const ariaLabel = computed(() => {
         </div>
         <h3 class="minimal-title">{{ displayName }}</h3>
         <div v-if="stats && containerState === 'running'" class="minimal-stats">
-          <span class="minimal-cpu" :style="{ color: stateConfig.color }">{{ cpuValue.toFixed(0) }}%</span>
+          <span class="minimal-cpu" :style="{ color: stateConfig.color }">{{ cpuValue === null ? 'N/A' : cpuValue.toFixed(0) + '%' }}</span>
         </div>
       </div>
     </template>

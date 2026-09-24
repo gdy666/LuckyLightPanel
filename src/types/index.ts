@@ -101,10 +101,12 @@ export interface DockerStat {
   memoryPercent: string
   networkRx: string
   networkTx: string
-  networkRxSpeed: number
-  networkTxSpeed: number
-  diskReadSpeed?: number
-  diskWriteSpeed?: number
+  networkRxSpeed: number | null
+  networkTxSpeed: number | null
+  diskReadSpeed?: number | null
+  diskWriteSpeed?: number | null
+  metricsSchemaVersion?: number
+  metrics?: Record<string, { value: unknown; unit: string; state: string; reason?: string; source?: string; sampled_at?: string }>
 }
 
 // ============ Lucky 服务类型 ============
